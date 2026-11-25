@@ -73,7 +73,9 @@ outer.bottom = 5
 # The macOS menu bar auto-hides, but on the notched MacBook Air macOS still keeps windows
 # out of the 32pt strip beside the notch, and AeroSpace measures gaps from below it.
 # SketchyBar is 40pt tall (height in sketchybarrc), so 40 - 32 + 5 leaves the usual 5pt gap.
-outer.top = 13
+# External monitors have no notch and reserve nothing, so they need the full 40 + 5.
+# This includes a mirrored Dell, which AeroSpace sees as the only monitor.
+outer.top = [{ monitor."built-in" = 13 }, 45]
 outer.right = 5
 
 # 'main' binding mode declaration
