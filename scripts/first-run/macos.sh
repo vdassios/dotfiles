@@ -125,6 +125,11 @@ defaults write -g InitialKeyRepeat -int 15
 
 # Dark mode, to match the Catppuccin Macchiato surfaces.
 defaults write -g AppleInterfaceStyle -string Dark
+# Native apps can't take custom colours. The purple accent (5) is the closest
+# built-in one to Catppuccin lavender. The text-selection colour accepts any RGB
+# value, so it is lavender (#b7bdf8) itself.
+defaults write -g AppleAccentColor -int 5
+defaults write -g AppleHighlightColor -string "0.717647 0.741176 0.972549 Other"
 
 killall Dock SystemUIServer 2>/dev/null || true
 
