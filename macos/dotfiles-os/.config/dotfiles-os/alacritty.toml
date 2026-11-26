@@ -4,3 +4,12 @@ normal = { family = "MesloLGS NF" }
 bold = { family = "MesloLGS NF" }
 italic = { family = "MesloLGS NF" }
 size = 15
+
+[window]
+opacity = 0.85
+blur = true
+
+# Apply the opacity to cells with their own background too (Neovim, the tmux
+# status bar), not only to the default background.
+[colors]
+transparent_background_colors = true
