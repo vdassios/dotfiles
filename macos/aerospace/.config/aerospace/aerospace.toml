@@ -171,3 +171,8 @@ cmd-shift-h = ["join-with left", "mode main"]
 cmd-shift-j = ["join-with down", "mode main"]
 cmd-shift-k = ["join-with up", "mode main"]
 cmd-shift-l = ["join-with right", "mode main"]
+
+# Tile new windows like Hyprland's dwindle layout. See dwindle.sh.
+[[on-window-detected]]
+check-further-callbacks = true
+run = "exec-and-forget ~/.config/aerospace/dwindle.sh"
