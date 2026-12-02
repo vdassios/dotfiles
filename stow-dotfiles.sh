@@ -16,6 +16,9 @@ esac
 # stow "folds" them, e.g. ~/.config itself becomes a symlink into the first
 # package and every app's config lands in this repo.
 mkdir -p "$HOME/.config"
+# Claude Code writes credentials and history into these, so they must stay
+# real directories, never links into this repo.
+mkdir -p "$HOME/.claude" "$HOME/.claude-work"
 [[ $os == linux ]] && mkdir -p "$HOME/.local/share/applications"
 [[ $os == macos ]] && mkdir -p "$HOME/.sdkman/etc"
 

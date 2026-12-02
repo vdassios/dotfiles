@@ -191,6 +191,14 @@ fi
 alias grep='grep --color=auto --exclude-dir={.bzr,CVS,.git,.hg,.svn}'
 alias tree='tree -a -I .git'
 alias mkexec='chmod +x'
+# Claude Code with the work account; plain `claude` is the personal one.
+# Work-only settings live in an untracked file next to the work profile.
+function claudew() {
+  local dir=$HOME/.claude-work
+  local -a extra
+  [[ -r $dir/work-settings.json ]] && extra=(--settings $dir/work-settings.json)
+  CLAUDE_CONFIG_DIR=$dir claude $extra "$@"
+}
 
 # Machine-local overrides (not tracked).
 [[ -r ~/.env.zsh ]] && source ~/.env.zsh
