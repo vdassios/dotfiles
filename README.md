@@ -312,6 +312,37 @@ The configured language servers are `lua_ls`, `ts_ls`, `vue_ls`, `cssls`,
   [gum](https://github.com/charmbracelet/gum) and [jq](https://jqlang.org/) are
   used by Waybar and the helper scripts.
 
+## Claude Code
+
+You can run two Claude accounts at the same time, each with its own login:
+
+- `claude` uses the personal account and the default `~/.claude` folder.
+- `claudew` uses the work account. It sets `CLAUDE_CONFIG_DIR` to
+  `~/.claude-work`.
+
+Both profiles link to the same `CLAUDE.md` and `settings.json` in the `claude`
+package, so hooks, permissions, and plugins match. History, memory, logins,
+and the `~/.claude.json` state stay separate.
+
+Work-only auto mode rules don't belong in this public repo. `claudew` loads
+them from `~/.claude-work/work-settings.json` when that file exists, with the
+`--settings` flag. Claude Code ignores `autoMode` in a project's `.claude`
+folder, so the rules can't live in the work repos.
+
+Claude Code writes some changes, such as enabling a plugin, to
+`settings.json`. These land in this repo, so check the diff before you commit.
+
+To set up the work profile on a new machine:
+
+1. Run `./stow-dotfiles.sh`. It creates `~/.claude-work` and links
+   `CLAUDE.md` and `settings.json` into it.
+
+2. Put the work auto mode rules in `~/.claude-work/work-settings.json`, under
+   an `autoMode` key.
+
+3. Run `claudew`, then `/login` with the work account. Each profile keeps its
+   own entry in the macOS keychain.
+
 ## Scripts and services
 
 - `scripts/` holds the helper scripts that Hyprland, Waybar and systemd run:
