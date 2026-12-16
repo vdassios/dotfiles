@@ -64,8 +64,8 @@ example, `linux/hypr/.config/hypr/hyprland.lua` is linked to
 
 Packages are grouped by the machine they belong to:
 
-- `common/` holds the packages used on both machines: alacritty, claude, nvim,
-  p10k, themes, tmux, yazi and zsh.
+- `common/` holds the packages used on both machines: alacritty, claude, hunk,
+  nvim, p10k, themes, tmux, yazi and zsh.
 - `linux/` holds the Arch-only packages: Hyprland, Waybar, Walker, mako,
   greetd, the desktop portals, systemd units and desktop entries.
 - `macos/` holds the macOS-only packages: AeroSpace, SDKMAN and SketchyBar.
@@ -302,6 +302,14 @@ The configured language servers are `lua_ls`, `ts_ls`, `vue_ls`, `cssls`,
   end up in. It also opens folders from other apps and replaces the system file
   picker. Its theme is pinned in `package.toml`. Run `ya pkg install` to
   restore it.
+- [Hunk](https://www.hunk.dev/) shows a diff for review. Run `hunk diff` in a
+  repository to see your changes. `macos.sh` installs Hunk on a Mac. On Arch,
+  install it from the AUR:
+
+  ```sh
+  yay -S hunk-bin
+  ```
+
 - [btop](https://github.com/aristocratos/btop) shows CPU, memory and process
   usage. Press `Super+T` to open it.
 - [lazydocker](https://github.com/jesseduffield/lazydocker) manages Docker
@@ -342,6 +350,23 @@ To set up the work profile on a new machine:
 
 3. Run `claudew`, then `/login` with the work account. Each profile keeps its
    own entry in the macOS keychain.
+
+### Reviewing with Hunk
+
+The `hunk-review` skill lets Claude read and comment on a Hunk session that
+you have open. Both profiles get it. The skill runs `hunk skill show`, so its
+instructions always match the installed Hunk.
+
+1. In a repository, start the review in its own terminal and leave it open:
+
+   ```sh
+   hunk diff
+   ```
+
+2. Ask Claude to use the `hunk-review` skill to walk you through the changes.
+
+3. In Hunk, press `a` to show Claude's notes, and `{` or `}` to jump between
+   them. Press `c` to leave a note for Claude.
 
 ## Scripts and services
 

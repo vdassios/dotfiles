@@ -18,7 +18,7 @@ esac
 mkdir -p "$HOME/.config"
 # Claude Code writes credentials and history into these, so they must stay
 # real directories, never links into this repo.
-mkdir -p "$HOME/.claude" "$HOME/.claude-work"
+mkdir -p "$HOME/.claude/skills" "$HOME/.claude-work/skills"
 [[ $os == linux ]] && mkdir -p "$HOME/.local/share/applications"
 [[ $os == macos ]] && mkdir -p "$HOME/.sdkman/etc"
 

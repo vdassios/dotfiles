@@ -6,7 +6,7 @@ Guidance for coding agents working in this repository. `CLAUDE.md` imports this 
 
 The dotfiles serve two machines: an Arch Linux desktop and a macOS MacBook Air. Stow packages are grouped into three stow directories:
 
-- `common/` — packages for both OSes (alacritty, claude, nvim, p10k, themes, tmux, yazi, zsh).
+- `common/` — packages for both OSes (alacritty, claude, hunk, nvim, p10k, themes, tmux, yazi, zsh).
 - `linux/` — Arch-only packages (hypr, waybar, walker, mako, greetd, portals, systemd, applications) and `dotfiles-os`.
 - `macos/` — macOS-only packages (aerospace, sdkman, sketchybar) and `dotfiles-os`.
 

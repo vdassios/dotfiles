@@ -43,6 +43,7 @@ formula tree-sitter tree-sitter-cli               # nvim-treesitter (main branch
 formula hadolint    hadolint                      # nvim-lint, Dockerfiles (not installed by Mason)
 formula tree        tree                          # .zshrc alias
 formula fnm         fnm                           # .zshrc Node version switching
+formula hunk        hunk                          # common/hunk, hunk-review skill
 formula sketchybar  felixkratz/formulae/sketchybar
 cask nikitabobko/tap/aerospace     /Applications/AeroSpace.app
 cask alacritty                     /Applications/Alacritty.app
