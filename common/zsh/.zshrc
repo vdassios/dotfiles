@@ -158,6 +158,7 @@ add-zsh-hook preexec _title_preexec
 eval "$(zoxide init zsh)"
 
 (( $+commands[direnv] )) && eval "$(direnv hook zsh)"
+(( $+commands[hunk] )) && source <(hunk completion zsh)
 
 # fnm (installed to ~/.local/share/fnm, not on PATH by default)
 FNM_PATH="$HOME/.local/share/fnm"

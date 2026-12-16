@@ -303,8 +303,8 @@ The configured language servers are `lua_ls`, `ts_ls`, `vue_ls`, `cssls`,
   picker. Its theme is pinned in `package.toml`. Run `ya pkg install` to
   restore it.
 - [Hunk](https://www.hunk.dev/) shows a diff for review. Run `hunk diff` in a
-  repository to see your changes. `macos.sh` installs Hunk on a Mac. On Arch,
-  install it from the AUR:
+  repository to see your changes. Press Tab to complete its commands and
+  options. `macos.sh` installs Hunk on a Mac. On Arch, install it from the AUR:
 
   ```sh
   yay -S hunk-bin
