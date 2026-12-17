@@ -83,7 +83,8 @@ package that provides this folder, so each machine gets its own copy.
 
 - Alacritty imports `alacritty.toml`, which sets the font family and size.
 - `.zshrc` sources `env.zsh` first, which adds Homebrew to your `PATH` on
-  macOS. It sources `zshrc.zsh` last, which sets `JAVA_HOME` and, on macOS,
+  macOS, and sets `ANDROID_HOME` and adds the Android tools to your `PATH` on
+  both machines. It sources `zshrc.zsh` last, which sets `JAVA_HOME` and, on macOS,
   loads SDKMAN.
 
 If you need a new per-machine value, add it to both `dotfiles-os` packages.
@@ -310,6 +311,12 @@ The configured language servers are `lua_ls`, `ts_ls`, `vue_ls`, `cssls`,
   yay -S hunk-bin
   ```
 
+- The [Android SDK command-line tools](https://developer.android.com/tools)
+  and emulator run a phone with Chrome for Claude's page checks. The SDK
+  lives in `ANDROID_HOME`, which `env.zsh` sets on each machine. See
+  [Checking pages on phone emulators](#checking-pages-on-phone-emulators).
+- [idb](https://fbidb.io/) sends taps and swipes to the iOS simulator on
+  macOS.
 - [btop](https://github.com/aristocratos/btop) shows CPU, memory and process
   usage. Press `Super+T` to open it.
 - [lazydocker](https://github.com/jesseduffield/lazydocker) manages Docker
@@ -367,6 +374,59 @@ instructions always match the installed Hunk.
 
 3. In Hunk, press `a` to show Claude's notes, and `{` or `}` to jump between
    them. Press `c` to leave a note for Claude.
+
+### Checking pages on phone emulators
+
+The `mobile-emulators` skill lets Claude check a page on a phone. Its `emu`
+helper boots the Android emulator and the iOS simulator without a window,
+opens the page in Chrome or Safari, taps, swipes, takes screenshots, evaluates
+JavaScript, and reads the browser console. It then shuts everything down.
+Both profiles get the skill. The emulators run only while a check needs them.
+
+On a Mac, set it up in this order:
+
+1. Run `scripts/first-run/macos.sh`. It installs the Android command-line
+   tools and idb.
+
+2. Download an iOS simulator runtime with Xcode:
+
+   ```sh
+   xcodebuild -downloadPlatform iOS
+   ```
+
+3. Install the Android emulator and create the phone:
+
+   ```sh
+   ~/.claude/skills/mobile-emulators/emu setup
+   ```
+
+On Arch, run the first-run script, which does all of the setup:
+
+```sh
+~/dotfiles/scripts/first-run/android-emulator.sh
+```
+
+Arch gets Android only, because the iOS simulator needs macOS.
+
+To use the emulators yourself, boot both phones with:
+
+```sh
+~/.claude/skills/mobile-emulators/emu boot all
+```
+
+To check that every step works, from boot to shutdown, run:
+
+```sh
+~/.claude/skills/mobile-emulators/emu selftest
+```
+
+When you finish, stop the emulators and their helper processes with:
+
+```sh
+~/.claude/skills/mobile-emulators/emu stop
+```
+
+The skill's `SKILL.md` lists every command.
 
 ## Scripts and services
 
