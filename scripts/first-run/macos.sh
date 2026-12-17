@@ -20,7 +20,7 @@ fi
 # Homebrew refuses to load formulae from untrusted third-party taps, and
 # `brew upgrade` then skips them without saying so. AeroSpace and SketchyBar
 # both come from one.
-for tap in nikitabobko/tap felixkratz/formulae; do
+for tap in nikitabobko/tap felixkratz/formulae meta/fb; do
   brew tap "$tap"
   brew trust --tap "$tap"
 done
@@ -45,11 +45,14 @@ formula tree        tree                          # .zshrc alias
 formula fnm         fnm                           # .zshrc Node version switching
 formula hunk        hunk                          # common/hunk, hunk-review skill
 formula sketchybar  felixkratz/formulae/sketchybar
+formula pipx        pipx
+formula idb_companion meta/fb/idb-companion
 cask nikitabobko/tap/aerospace     /Applications/AeroSpace.app
 cask alacritty                     /Applications/Alacritty.app
 cask google-chrome                 "/Applications/Google Chrome.app"  # aerospace cmd-b
 cask font-hack-nerd-font           ~/Library/Fonts/HackNerdFont-Regular.ttf    # SketchyBar
 cask font-meslo-for-powerlevel10k  ~/Library/Fonts/"MesloLGS NF Regular.ttf"  # Alacritty, p10k
+cask android-commandlinetools      /opt/homebrew/share/android-commandlinetools
 command -v claude >/dev/null || queue claude-code@latest "brew install --cask claude-code@latest"  # common/claude
 # .zshrc only sets up fnm once ~/.local/share/fnm exists, and Mason needs npm
 # for its LSPs and formatters.
@@ -57,6 +60,7 @@ command -v claude >/dev/null || queue claude-code@latest "brew install --cask cl
 [[ -f ~/.sdkman/bin/sdkman-init.sh ]]       || queue SDKMAN install_sdkman
 [[ -d ~/.local/share/tmux/plugins/tpm ]]    || queue "tmux plugin manager" \
   "git clone https://github.com/tmux-plugins/tpm ~/.local/share/tmux/plugins/tpm"
+[[ -x ~/.local/bin/idb ]]                   || queue fb-idb "pipx install fb-idb"
 
 # The installer appends its init snippet to ~/.zshrc and writes
 # ~/.sdkman/etc/config; once stowed, both are symlinks into this repo. Send the

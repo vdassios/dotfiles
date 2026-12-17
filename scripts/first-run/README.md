@@ -21,6 +21,8 @@ else, then run `./stow-dotfiles.sh` and log out. The script:
   then asks whether to install all of them, pick them one by one, or skip
   them. The list includes AeroSpace, SketchyBar, Alacritty, Chrome, Claude
   Code, the Hack and MesloLGS NF fonts, Node through fnm, SDKMAN and tpm.
+  For the phone emulators, it also includes the Android command-line tools,
+  pipx, `idb_companion` from the `meta/fb` tap, and the `fb-idb` client.
   SDKMAN is installed so that it doesn't edit your `.zshrc` or replace
   `~/.sdkman/etc/config`, because both of those come from this repository.
 - Stops the SketchyBar Homebrew service, because AeroSpace starts the bar
@@ -116,6 +118,7 @@ order.
 | `increase-lockout-limit.sh` | Locks you out for two minutes after ten wrong passwords, instead of the default three. |
 | `elephant.sh` | Starts the Elephant service that Walker needs. |
 | `walker-elephant.sh` | Starts Walker at login, and restarts it after each Walker upgrade. |
+| `android-emulator.sh` | Installs the Android command-line tools, a JDK and ImageMagick, checks that you can use `/dev/kvm`, then runs `emu setup` to download the emulator and create the phone. Run `./stow-dotfiles.sh` first. |
 | `file-chooser.sh` | Installs the yazi file picker for "Open file" and "Save as" dialogs. |
 | `mimetypes.sh` | Sets the default apps: yazi for folders, imv for images, mpv for videos, Evince for PDFs and Chromium for links. |
 | `gnome-theme.sh` | Sets dark mode and the Yaru icon theme for GTK apps. |
