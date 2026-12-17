@@ -1,0 +1,940 @@
+#!/usr/bin/env python3
+import argparse
+import base64
+import fcntl
+import http.server
+import json
+import os
+import platform
+import plistlib
+import shlex
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+import xml.etree.ElementTree
+
+IS_MAC = sys.platform == "darwin"
+CACHE = os.path.expanduser("~/.cache/emu")
+AVD = os.environ.get("EMU_AVD", "pixel")
+IOS_DEVICE = os.environ.get("EMU_IOS_DEVICE", "iPhone 17")
+SDK = os.environ.get("ANDROID_HOME") or (
+    "/opt/homebrew/share/android-commandlinetools" if IS_MAC else os.path.expanduser("~/Android/Sdk")
+)
+ADB = os.path.join(SDK, "platform-tools", "adb")
+IDB = shutil.which("idb") or os.path.expanduser("~/.local/bin/idb")
+ABI = "arm64-v8a" if platform.machine() in ("arm64", "aarch64") else "x86_64"
+SYSTEM_IMAGE = f"system-images;android-36;google_apis_playstore;{ABI}"
+SDK_PACKAGES = ["platform-tools", "emulator", SYSTEM_IMAGE, "cmdline-tools;latest"]
+HELPER_PROCESSES = {"android": "qemu-system[^ ]* -avd |adb .*fork-server|emulator/crashpad_handler|emulator/netsimd", "ios": "idb_companion|emu keep-inspector-alive"}
+KEY_CODES = {
+    "android": {"enter": 66, "backspace": 67, "tab": 61, "escape": 111, "space": 62, "back": 4, "home": 3},
+    "ios": {"enter": 40, "escape": 41, "backspace": 42, "tab": 43, "space": 44},
+}
+PAGE_LOADED = 'location.href !== "about:blank" && document.readyState === "complete" && performance.timeOrigin'
+VIEWPORT_PROBE = "emu-viewport-probe"
+SELFTEST_LINES = ("emu-selftest-load", "emu-selftest-click")
+SELFTEST_PAGE = f"""<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>emu selftest</title>
+<button id="go" style="position:absolute;left:40px;top:300px;width:200px;height:80px">go</button>
+<script>
+console.log("{SELFTEST_LINES[0]}");
+go.onclick = () => {{ document.title = "tapped"; console.log("{SELFTEST_LINES[1]}"); }};
+</script>
+"""
+
+
+def fail(message):
+    sys.exit(f"emu: {message}")
+
+
+def wait_until(ready, seconds, what):
+    """Poll ready() until it is true, retrying through failures; fail with the last problem after the timeout."""
+    started = time.time()
+    while True:
+        try:
+            if ready():
+                return
+            problem = "not yet"
+        except (SystemExit, OSError, ValueError) as error:
+            problem = str(error).removeprefix("emu: ")
+        waited = round(time.time() - started)
+        if waited >= seconds:
+            fail(f"{what} after {waited}s: {problem}")
+        time.sleep(0.5)
+
+
+def run(*command, check=True, timeout=120, stdin=None):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, input=stdin)
+    except FileNotFoundError:
+        if check:
+            fail(f"{command[0]} not found; run `emu setup`")
+        return ""
+    except subprocess.TimeoutExpired:
+        fail(f"{' '.join(command)} timed out after {timeout}s")
+    if check and result.returncode:
+        fail(f"{' '.join(command)} failed: {(result.stderr or result.stdout).strip()}")
+    return result.stdout
+
+
+def adb(*arguments, **options):
+    return run(ADB, "-e", *arguments, **options)
+
+
+def device_shell(*words):
+    return adb("shell", " ".join(shlex.quote(str(word)) for word in words))
+
+
+def helper_processes(*targets):
+    pattern = "|".join(HELPER_PROCESSES[target] for target in targets)
+    return run("pgrep", "-fl", pattern, check=False).splitlines()
+
+
+def selected_targets(choice):
+    if choice == "ios" and not IS_MAC:
+        fail("the iOS simulator needs macOS; only `android` works on this machine")
+    if choice == "all":
+        return ["android", "ios"] if IS_MAC else ["android"]
+    return [choice]
+
+
+def ios_devices():
+    listing = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+    return [
+        dict(device, runtime=runtime)
+        for runtime, devices in listing.items()
+        if "iOS" in runtime
+        for device in devices
+        if device["name"] == IOS_DEVICE
+    ]
+
+
+def ios_device():
+    """The default device: a booted one wins, else the one on the newest runtime."""
+    selected_targets("ios")
+    devices = ios_devices()
+    if not devices:
+        fail(f"no simulator device named {IOS_DEVICE!r}; run `emu setup`")
+    return max(devices, key=lambda device: (device["state"] == "Booted", runtime_version(device["runtime"])))
+
+
+def runtime_version(runtime):
+    return [int(part) for part in runtime.rsplit("iOS", 1)[1].split("-") if part]
+
+
+def idb(*arguments, **options):
+    return run(IDB, *arguments, "--udid", ios_device()["udid"], **options)
+
+
+def screen_scale(target):
+    if target == "android":
+        return int(adb("shell", "wm", "density").split()[-1]) / 160
+    return json.loads(idb("describe", "--json"))["screen_dimensions"]["density"]
+
+
+def android_booted():
+    return adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1"
+
+
+def boot_android():
+    emulator = None if run("pgrep", "-f", "qemu-system[^ ]* -avd ", check=False) else start_emulator()
+    deadline = time.time() + 300
+    while not android_booted():
+        if emulator and emulator.poll() is not None:
+            run(ADB, "kill-server", check=False)
+            fail(f"the emulator exited during boot:\n{emulator_log_tail()}")
+        if time.time() > deadline:
+            fail(f"the emulator did not finish booting in 300s:\n{emulator_log_tail()}")
+        time.sleep(2)
+    running = adb("emu", "avd", "name", check=False).split("\n")[0].strip()
+    if not emulator and running != AVD:
+        fail(f"the running emulator is the AVD {running!r}, not {AVD!r}; run `emu stop android` first")
+    dismiss_not_responding_dialog()
+    return emulator is not None
+
+
+def start_emulator():
+    os.makedirs(CACHE, exist_ok=True)
+    command = [os.path.join(SDK, "emulator", "emulator"), "-avd", AVD, "-no-window", "-no-audio",
+               "-no-snapshot-save", "-no-boot-anim", "-gpu", "swiftshader_indirect"]
+    with open(os.path.join(CACHE, "emulator.log"), "w") as log:
+        try:
+            return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                    start_new_session=True, env=dict(os.environ, ANDROID_HOME=SDK))
+        except FileNotFoundError:
+            fail(f"{command[0]} not found; run `emu setup`")
+
+
+def emulator_log_tail():
+    with open(os.path.join(CACHE, "emulator.log"), errors="replace") as log:
+        return "".join(log.readlines()[-20:])
+
+
+def dismiss_not_responding_dialog():
+    nodes = tree("android")
+    if any("isn't responding" in label for _, _, label, _ in nodes):
+        for x, y, label, _ in nodes:
+            if label == "Wait":
+                tap("android", x, y)
+
+
+def simulator_inspector_socket():
+    return run("xcrun", "simctl", "getenv", ios_device()["udid"], "RWI_LISTEN_SOCKET").strip()
+
+
+def boot_ios():
+    device = ios_device()
+    booted = device["state"] == "Booted"
+    if not booted:
+        run(IDB, "kill", check=False)
+        run("pkill", "-f", "idb_companion", check=False)
+        run("xcrun", "simctl", "boot", device["udid"])
+        run("xcrun", "simctl", "bootstatus", device["udid"], "-b", timeout=300)
+        wait_until(lambda: any(kind == "Button" for _, _, _, kind in tree("ios")), 60, "the home screen did not appear")
+    if not run("pgrep", "-f", "emu keep-inspector-alive", check=False):
+        subprocess.Popen([sys.executable, __file__, "keep-inspector-alive"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return not booted
+
+
+def keep_inspector_alive():
+    """Hold one registered Web Inspector connection until the simulator shuts down.
+    webinspectord exits when its last client leaves and launchd restarts it at most every 10 s, so without this every call waits."""
+    session = SafariInspector.__new__(SafariInspector)
+    session.socket_path = simulator_inspector_socket()
+    session.connect()
+    while session.sock.recv(65536):
+        pass
+
+
+def boot(target):
+    return boot_android() if target == "android" else boot_ios()
+
+
+def wait_for_port(host, port):
+    deadline = time.time() + 30
+    while True:
+        try:
+            socket.create_connection((host, port), timeout=1).close()
+            return
+        except OSError:
+            if time.time() > deadline:
+                fail(f"nothing accepts connections on {host}:{port}; start the dev server first")
+            time.sleep(0.5)
+
+
+def open_url(target, url):
+    """Open the URL and wait for its page to load. A new tab starts as a finished about:blank under the new URL, and
+    Safari reloads a tab that already shows the URL, so on iOS the document must also be newer than this call."""
+    newest = 0 if target == "android" else time.time() * 1000
+    address = urllib.parse.urlsplit(url)
+    if address.hostname in ("localhost", "127.0.0.1"):
+        port = address.port or 80
+        wait_for_port(address.hostname, port)
+        if target == "android":
+            adb("reverse", f"tcp:{port}", f"tcp:{port}")
+    if target == "android":
+        device_shell("am", "start", "-a", "android.intent.action.VIEW", "-d", url)
+    else:
+        run("xcrun", "simctl", "openurl", ios_device()["udid"], url)
+    wait_until(lambda: evaluate(target, PAGE_LOADED, url) > newest, 60, f"{url} did not finish loading")
+    if target == "android":
+        close_other_chrome_tabs(url)
+
+
+def close_other_chrome_tabs(url):
+    """Chrome restores old tabs after a cold boot and lists them ahead of the opened one, so later calls would
+    read a stale tab. Leaving one tab makes it the default."""
+    port = adb("forward", "tcp:0", "localabstract:chrome_devtools_remote").strip()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5) as listing:
+            pages = [page for page in json.load(listing) if page["type"] == "page"]
+        opened = next(page for page in pages if url in page["url"])
+        for page in pages:
+            if page is not opened:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/json/close/{page['id']}", timeout=5).close()
+    finally:
+        adb("forward", "--remove", f"tcp:{port}", check=False)
+
+
+def shot(target, name):
+    """Save a full-resolution PNG and a 1x copy whose pixels are the coordinates tap and swipe take."""
+    base = os.path.join(CACHE, "shots", name or f"{target}-{time.strftime('%Y%m%d-%H%M%S')}").removesuffix(".png")
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    full, small = f"{base}.png", f"{base}-1x.png"
+    if target == "android":
+        with open(full, "wb") as image:
+            if subprocess.run([ADB, "-e", "exec-out", "screencap", "-p"], stdout=image).returncode:
+                fail("screencap failed; is the emulator booted?")
+    else:
+        run("xcrun", "simctl", "io", ios_device()["udid"], "screenshot", full)
+    with open(full, "rb") as image:
+        pixel_width = struct.unpack(">I", image.read(24)[16:20])[0]
+    width = str(round(pixel_width / screen_scale(target)))
+    if IS_MAC:
+        run("sips", "--resampleWidth", width, full, "--out", small)
+    else:
+        run("magick", full, "-resize", f"{width}x", small)
+    return full, small
+
+
+def tree(target):
+    """Labelled accessibility nodes as (x, y, label, type), centre points in screen coordinates."""
+    nodes = []
+    if target == "android":
+        scale = screen_scale(target)
+        deadline = time.time() + 15
+        while "</hierarchy>" not in (dump := adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)):
+            if time.time() > deadline:
+                fail(f"uiautomator dump failed: {dump.strip()}")
+            time.sleep(1)
+        for node in xml.etree.ElementTree.fromstring(dump[: dump.index("</hierarchy>") + 12]).iter("node"):
+            left, top, right, bottom = (int(edge) for edge in node.get("bounds").replace("][", ",")[1:-1].split(","))
+            label = node.get("text") or node.get("content-desc")
+            nodes.append((round((left + right) / 2 / scale), round((top + bottom) / 2 / scale), label,
+                          node.get("class").rsplit(".", 1)[-1]))
+    else:
+        for node in json.loads(idb("ui", "describe-all")):
+            frame = node["frame"]
+            nodes.append((round(frame["x"] + frame["width"] / 2), round(frame["y"] + frame["height"] / 2),
+                          node.get("AXLabel") or node.get("AXValue"), node.get("type")))
+    return [node for node in nodes if node[2]]
+
+
+class Inspector:
+    def __init__(self):
+        self.buffer = b""
+        self.backlog = []
+        self.last_id = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.close()
+
+    def receive_frame(self, deadline):
+        while True:
+            frame = self.parse_frame()
+            if frame is not None:
+                return frame
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return None
+            self.sock.settimeout(remaining)
+            try:
+                chunk = self.sock.recv(65536)
+            except socket.timeout:
+                return None
+            if not chunk:
+                raise ConnectionError("the inspector connection closed")
+            self.buffer += chunk
+
+    def receive(self, deadline):
+        while True:
+            frame = self.receive_frame(deadline)
+            if frame is None:
+                return None
+            message = self.decode(frame)
+            if message is not None:
+                return message
+
+    def call(self, method, **params):
+        self.last_id += 1
+        self.send({"id": self.last_id, "method": method, "params": params})
+        deadline = time.time() + 30
+        while message := self.receive(deadline):
+            if message.get("id") == self.last_id:
+                if "error" in message:
+                    fail(f"{method} failed: {message['error'].get('message')}")
+                return message.get("result", {})
+            self.backlog.append(message)
+        fail(f"{method} got no reply in 30s")
+
+    def events(self, seconds):
+        deadline = time.time() + seconds
+        while True:
+            message = self.backlog.pop(0) if self.backlog else self.receive(deadline)
+            if message is None:
+                return
+            yield message
+
+
+class ChromeInspector(Inspector):
+    def __init__(self, match):
+        super().__init__()
+        self.fragments = b""
+        self.port = adb("forward", "tcp:0", "localabstract:chrome_devtools_remote").strip()
+        try:
+            page = self.find_page(match)
+            self.sock = socket.create_connection(("127.0.0.1", int(self.port)))
+            key = base64.b64encode(os.urandom(16)).decode()
+            path = urllib.parse.urlsplit(page["webSocketDebuggerUrl"]).path
+            self.sock.sendall(
+                f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nUpgrade: websocket\r\n"
+                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
+            )
+            while b"\r\n\r\n" not in self.buffer:
+                self.buffer += self.sock.recv(4096) or fail("Chrome closed the DevTools handshake")
+            handshake, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
+            if b" 101 " not in handshake:
+                fail(f"Chrome refused the DevTools connection: {handshake.decode(errors='replace')}")
+        except BaseException:
+            self.remove_forward()
+            raise
+
+    def find_page(self, match):
+        deadline = time.time() + 10
+        while True:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json", timeout=5) as listing:
+                    pages = [page for page in json.load(listing) if page["type"] == "page"]
+            except OSError:
+                pages = None
+            for page in pages or []:
+                if match in page["url"]:
+                    return page
+            if time.time() > deadline:
+                if pages is None:
+                    fail("Chrome is not running on the emulator; run `emu open android <url>` first")
+                fail(f"no Chrome tab matching {match!r}; open tabs: {[page['url'] for page in pages]}")
+            time.sleep(0.5)
+
+    def parse_frame(self):
+        data = self.buffer
+        if len(data) < 2:
+            return None
+        length = data[1] & 127
+        header = {126: 4, 127: 10}.get(length, 2)
+        if len(data) < header:
+            return None
+        if header > 2:
+            length = int.from_bytes(data[2:header], "big")
+        if len(data) < header + length:
+            return None
+        self.buffer = data[header + length :]
+        return data[0], data[header : header + length]
+
+    def decode(self, frame):
+        first_byte, payload = frame
+        opcode = first_byte & 15
+        if opcode == 8:
+            fail("Chrome closed the DevTools connection")
+        if opcode == 9:
+            self.send_frame(10, payload)
+        if opcode > 2:
+            return None
+        self.fragments += payload
+        if not first_byte & 128:
+            return None
+        text, self.fragments = self.fragments, b""
+        return json.loads(text)
+
+    def send_frame(self, opcode, payload):
+        mask = os.urandom(4)
+        size = len(payload)
+        if size < 126:
+            header = bytes([128 | opcode, 128 | size])
+        elif size < 65536:
+            header = bytes([128 | opcode, 128 | 126]) + struct.pack(">H", size)
+        else:
+            header = bytes([128 | opcode, 128 | 127]) + struct.pack(">Q", size)
+        self.sock.sendall(header + mask + bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload)))
+
+    def send(self, message):
+        self.send_frame(1, json.dumps(message).encode())
+
+    def remove_forward(self):
+        adb("forward", "--remove", f"tcp:{self.port}", check=False)
+
+    def close(self):
+        try:
+            self.send_frame(8, b"")
+            self.sock.close()
+        except OSError:
+            pass
+        self.remove_forward()
+
+
+class SafariInspector(Inspector):
+    def __init__(self, match):
+        super().__init__()
+        self.target = None
+        self.socket_path = simulator_inspector_socket()
+        os.makedirs(CACHE, exist_ok=True)
+        self.lock = open(os.path.join(CACHE, "ios-inspector.lock"), "w")
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        try:
+            application, page = self.find_page(match)
+            self.route = dict(WIRApplicationIdentifierKey=application, WIRPageIdentifierKey=page,
+                              WIRSenderKey=str(uuid.uuid4()).upper())
+            self.rpc("_rpc_forwardSocketSetup:", WIRAutomaticallyPause=False, **self.route)
+            deadline = time.time() + 3
+            while not self.target and (frame := self.receive_frame(deadline)):
+                self.decode(frame)
+        except BaseException:
+            self.lock.close()
+            raise
+
+    def connect(self):
+        self.buffer = b""
+        self.connection = str(uuid.uuid4()).upper()
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(self.socket_path)
+        self.rpc("_rpc_reportIdentifier:")
+
+    def rpc(self, selector, **argument):
+        argument["WIRConnectionIdentifierKey"] = self.connection
+        data = plistlib.dumps({"__selector": selector, "__argument": argument}, fmt=plistlib.FMT_BINARY)
+        self.sock.sendall(struct.pack(">I", len(data)) + data)
+
+    def find_page(self, match):
+        """Page listings arrive one per application, slowly after a cold boot; the newest matching web page wins.
+        webinspectord drops the first connection made right after another one closed, so reconnect."""
+        started = time.time()
+        seen = set()
+        self.sock = None
+        while time.time() - started < 40:
+            try:
+                if not self.sock:
+                    self.connect()
+                frame = self.receive_frame(time.time() + 1)
+            except OSError:
+                self.sock = None
+                time.sleep(0.2)
+                continue
+            selector, argument = (frame["__selector"], frame["__argument"]) if frame else (None, {})
+            connected = argument.get("WIRApplicationDictionaryKey") or [argument.get("WIRApplicationIdentifierKey")]
+            if selector in ("_rpc_reportConnectedApplicationList:", "_rpc_applicationConnected:"):
+                for application in connected:
+                    self.rpc("_rpc_forwardGetListing:", WIRApplicationIdentifierKey=application)
+            if selector == "_rpc_applicationSentListing:":
+                pages = [page for page in argument["WIRListingKey"].values() if page.get("WIRTypeKey") == "WIRTypeWebPage"]
+                seen.update(page.get("WIRURLKey", "") for page in pages)
+                pages = [page for page in pages if match in page.get("WIRURLKey", "")]
+                if pages:
+                    newest = max(page["WIRPageIdentifierKey"] for page in pages)
+                    return argument["WIRApplicationIdentifierKey"], newest
+        fail(f"no Safari page matching {match!r}; open pages: {sorted(seen)}; run `emu open ios <url>` first")
+
+    def parse_frame(self):
+        if len(self.buffer) < 4:
+            return None
+        size = struct.unpack(">I", self.buffer[:4])[0]
+        if len(self.buffer) < 4 + size:
+            return None
+        frame, self.buffer = plistlib.loads(self.buffer[4 : 4 + size]), self.buffer[4 + size :]
+        return frame
+
+    def decode(self, frame):
+        if frame["__selector"] != "_rpc_applicationSentData:":
+            return None
+        message = json.loads(frame["__argument"]["WIRMessageDataKey"])
+        if message.get("method") == "Target.targetCreated":
+            self.target = message["params"]["targetInfo"]["targetId"]
+        if message.get("method") == "Target.dispatchMessageFromTarget":
+            return json.loads(message["params"]["message"])
+        return None if self.target else message
+
+    def send(self, message):
+        if self.target:
+            message = {"id": message["id"], "method": "Target.sendMessageToTarget",
+                       "params": {"targetId": self.target, "message": json.dumps(message)}}
+        self.rpc("_rpc_forwardSocketData:", WIRSocketDataKey=json.dumps(message).encode(), **self.route)
+
+    def close(self):
+        try:
+            self.rpc("_rpc_forwardDidClose:", **self.route)
+            self.sock.close()
+        except OSError:
+            pass
+        self.lock.close()
+
+
+def inspector(target, match):
+    return ChromeInspector(match) if target == "android" else SafariInspector(match)
+
+
+def evaluate_in(session, expression):
+    """Evaluate one JS expression, awaiting a promise, and return its JSON value."""
+    wrapped = (f"(async () => await (\n{expression}\n))()"
+               ".then(value => JSON.stringify({value}), error => JSON.stringify({error: String(error)}))")
+    reply = session.call("Runtime.evaluate", expression=wrapped, awaitPromise=True)
+    if reply["result"].get("className") == "Promise":
+        reply = session.call("Runtime.awaitPromise", promiseObjectId=reply["result"]["objectId"])
+    if reply.get("wasThrown") or "exceptionDetails" in reply:
+        fail(f"JS error: {reply['result'].get('description') or reply['exceptionDetails'].get('text')}")
+    outcome = json.loads(reply["result"]["value"])
+    if "error" in outcome:
+        fail(f"JS error: {outcome['error']}")
+    return outcome.get("value")
+
+
+def evaluate(target, expression, match=""):
+    with inspector(target, match) as session:
+        return evaluate_in(session, expression)
+
+
+def console_line(event):
+    method, params = event.get("method"), event.get("params", {})
+    if method == "Runtime.consoleAPICalled":
+        frame = (params.get("stackTrace", {}).get("callFrames") or [{}])[0]
+        text = " ".join(str(part.get("value", part.get("description", ""))) for part in params["args"])
+        level, url, line = params["type"], frame.get("url"), frame.get("lineNumber", 0) + 1
+    elif method == "Runtime.exceptionThrown":
+        details = params["exceptionDetails"]
+        text = details.get("exception", {}).get("description") or details["text"]
+        level, url, line = "exception", details.get("url"), details.get("lineNumber", 0) + 1
+    elif method == "Log.entryAdded":
+        entry = params["entry"]
+        level, text, url, line = entry["level"], entry["text"], entry.get("url"), entry.get("lineNumber", 0) + 1
+    elif method == "Console.messageAdded":
+        entry = params["message"]
+        level, text, url, line = entry["level"], entry["text"], entry.get("url"), entry.get("line")
+    else:
+        return None
+    return f"{level} {' | '.join(text.splitlines())}" + (f" ({url}:{line})" if url else "")
+
+
+def console(target, reload=False, seconds=2, match=""):
+    with inspector(target, match) as session:
+        for domain in ("Runtime", "Log") if target == "android" else ("Console",):
+            session.call(f"{domain}.enable")
+        if reload:
+            session.backlog.clear()
+            session.call("Page.reload", ignoreCache=True)
+        return [line for event in session.events(seconds) if (line := console_line(event))]
+
+
+def ios_screen_points(match, points):
+    """Map CSS viewport points to screen points through a temporary full-viewport element in the accessibility tree."""
+    with SafariInspector(match) as session:
+        css_width, css_height = evaluate_in(session, f"""(() => {{
+            const probe = document.createElement("div");
+            probe.id = probe.ariaLabel = "{VIEWPORT_PROBE}";
+            probe.role = "button";
+            probe.style.cssText = "position:fixed;inset:0;z-index:2147483647";
+            document.documentElement.append(probe);
+            return [innerWidth, innerHeight];
+        }})()""")
+        try:
+            if not all(0 <= x <= css_width and 0 <= y <= css_height for x, y in points):
+                fail(f"a point is outside the {css_width}x{css_height} viewport; scroll it into view first")
+            screen = json.loads(idb("describe", "--json"))["screen_dimensions"]
+            centre = str(screen["width_points"] // 2), str(screen["height_points"] // 2)
+            deadline = time.time() + 5
+            while True:
+                element = json.loads(idb("ui", "describe-point", *centre))
+                if element.get("AXLabel") == VIEWPORT_PROBE:
+                    break
+                if time.time() > deadline:
+                    fail("could not locate the web view on screen; is Safari in front with the page loaded?")
+                time.sleep(0.3)
+        finally:
+            evaluate_in(session, f'document.getElementById("{VIEWPORT_PROBE}").remove()')
+    frame = element["frame"]
+    zoom = frame["width"] / css_width
+    return [(frame["x"] + x * zoom, frame["y"] + y * zoom) for x, y in points]
+
+
+def tap(target, x, y, page=False, match=""):
+    if page and target == "android":
+        with ChromeInspector(match) as session:
+            session.call("Input.synthesizeTapGesture", x=x, y=y)
+    elif target == "android":
+        scale = screen_scale(target)
+        device_shell("input", "tap", round(x * scale), round(y * scale))
+    else:
+        if page:
+            ((x, y),) = ios_screen_points(match, [(x, y)])
+        idb("ui", "tap", str(round(x)), str(round(y)))
+
+
+def swipe(target, x1, y1, x2, y2, seconds=0.3, page=False, match=""):
+    if page and target == "android":
+        steps = 12
+        with ChromeInspector(match) as session:
+            session.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x1, "y": y1}])
+            for step in range(1, steps + 1):
+                point = {"x": x1 + (x2 - x1) * step / steps, "y": y1 + (y2 - y1) * step / steps}
+                session.call("Input.dispatchTouchEvent", type="touchMove", touchPoints=[point])
+                time.sleep(seconds / steps)
+            session.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+    elif target == "android":
+        scale = screen_scale(target)
+        device_shell("input", "swipe", *(round(value * scale) for value in (x1, y1, x2, y2)), round(seconds * 1000))
+    else:
+        if page:
+            (x1, y1), (x2, y2) = ios_screen_points(match, [(x1, y1), (x2, y2)])
+        idb("ui", "swipe", *(str(round(value)) for value in (x1, y1, x2, y2)), "--duration", str(seconds))
+
+
+def pinch(target, x, y, scale, match=""):
+    if target == "ios":
+        fail("pinch is Android-only: idb cannot send two-finger gestures to the simulator")
+    with ChromeInspector(match) as session:
+        session.call("Input.synthesizePinchGesture", x=x, y=y, scaleFactor=scale)
+
+
+def type_text(target, text):
+    if target == "android":
+        device_shell("input", "text", text.replace(" ", "%s"))
+    else:
+        idb("ui", "text", text)
+
+
+def press_key(target, key):
+    codes = KEY_CODES[target]
+    if not key.isdigit() and key not in codes:
+        fail(f"unknown key {key!r} for {target}; use one of {', '.join(codes)} or a raw key code")
+    code = str(codes.get(key, key))
+    if target == "android":
+        device_shell("input", "keyevent", code)
+    else:
+        idb("ui", "key", code)
+
+
+def status():
+    processes = helper_processes("android", "ios")
+    if helper_processes("android"):
+        print(f"android: {'booted' if android_booted() else 'not booted'} (avd {AVD})")
+        for direction in ("forward", "reverse"):
+            for line in adb(direction, "--list", check=False).split("\n"):
+                if line:
+                    print(f"  {direction} {line}")
+    else:
+        print("android: not running")
+    if IS_MAC:
+        for device in ios_devices():
+            print(f"ios: {device['state'].lower()} ({device['name']}, {device['runtime'].rsplit('.', 1)[-1]}, {device['udid']})")
+    print("processes:" if processes else "processes: none")
+    for line in processes:
+        print(f"  {line[:160]}")
+
+
+def stop(targets):
+    """Shut the targets down and return the helper processes and booted devices that survived."""
+    if "android" in targets and helper_processes("android"):
+        for arguments in (["reverse", "--remove-all"], ["forward", "--remove-all"], ["emu", "kill"]):
+            adb(*arguments, check=False)
+        run(ADB, "kill-server", check=False)
+    if "ios" in targets:
+        for device in ios_devices():
+            if device["state"] == "Booted":
+                run("xcrun", "simctl", "shutdown", device["udid"], check=False)
+        run(IDB, "kill", check=False)
+        run("pkill", "-f", HELPER_PROCESSES["ios"], check=False)
+    deadline = time.time() + 30
+    while True:
+        leftovers = helper_processes(*targets)
+        if "ios" in targets:
+            leftovers += [f"booted simulator {device['udid']}" for device in ios_devices() if device["state"] == "Booted"]
+        if not leftovers or time.time() > deadline:
+            return leftovers
+        time.sleep(1)
+
+
+def setup():
+    missing = [package for package in SDK_PACKAGES if not os.path.isdir(os.path.join(SDK, *package.split(";")))]
+    if missing:
+        bundled = os.path.join(SDK, "cmdline-tools", "latest", "bin", "sdkmanager")
+        sdkmanager = bundled if os.path.exists(bundled) else shutil.which("sdkmanager")
+        if not sdkmanager:
+            fail("sdkmanager not found; install the Android command-line tools first")
+        os.makedirs(SDK, exist_ok=True)
+        run(sdkmanager, f"--sdk_root={SDK}", "--licenses", stdin="y\n" * 50, check=False, timeout=600)
+        run(sdkmanager, f"--sdk_root={SDK}", *missing, stdin="y\n" * 50, timeout=3600)
+    print(f"android sdk: {SDK} ({'installed ' + ', '.join(missing) if missing else 'complete'})")
+    if AVD in run(os.path.join(SDK, "emulator", "emulator"), "-list-avds").split():
+        print(f"avd {AVD}: present")
+    else:
+        run(os.path.join(SDK, "cmdline-tools", "latest", "bin", "avdmanager"), "create", "avd", "-n", AVD,
+            "-k", SYSTEM_IMAGE, "-d", "pixel_8", stdin="no\n", timeout=600)
+        print(f"avd {AVD}: created")
+    if not IS_MAC:
+        return
+    runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "available", "-j", check=False) or "{}")
+    checks = {
+        "xcode": run("xcodebuild", "-version", check=False).replace("\n", " ").strip(),
+        "ios runtime": ", ".join(runtime["name"] for runtime in runtimes.get("runtimes", []) if "iOS" in runtime["name"]),
+        f"device {IOS_DEVICE}": ", ".join(device["udid"] for device in ios_devices()),
+        "idb": IDB if os.path.exists(IDB) else "",
+        "idb_companion": shutil.which("idb_companion") or "",
+    }
+    for name, found in checks.items():
+        print(f"{name}: {found or 'MISSING'}")
+    if not all(checks.values()):
+        fail("the iOS tooling is incomplete; see the MISSING lines above")
+
+
+class SelftestPage(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = SELFTEST_PAGE.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *arguments):
+        pass
+
+
+def selftest(target, port):
+    marker = f"run={target}-{int(time.time())}"
+    booted_here = []
+
+    def boot_step():
+        booted_here.append(boot(target))
+
+    def open_step():
+        open_url(target, f"http://127.0.0.1:{port}/?{marker}")
+
+    def shot_step():
+        if not all(os.path.getsize(path) for path in shot(target, f"selftest-{target}")):
+            return "empty screenshot"
+
+    def tap_step():
+        box = evaluate(target, "go.getBoundingClientRect().toJSON()", marker)
+        tap(target, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, page=True, match=marker)
+
+    def eval_step():
+        deadline = time.time() + 5
+        while (title := evaluate(target, "document.title", marker)) != "tapped":
+            if time.time() > deadline:
+                return f"the tap did not reach the button: title is {title!r}"
+            time.sleep(0.5)
+
+    def console_step():
+        replayed, reloaded = console(target, match=marker), console(target, reload=True, match=marker)
+        if not any(SELFTEST_LINES[1] in line for line in replayed):
+            return f"the click line is missing from the replayed console: {replayed}"
+        if not any(SELFTEST_LINES[0] in line for line in reloaded):
+            return f"the load line is missing after a reload: {reloaded}"
+
+    def stop_step():
+        if target == "android":
+            adb("reverse", "--remove", f"tcp:{port}", check=False)
+        if any(booted_here):
+            leftovers = stop([target])
+            if leftovers:
+                return f"left running: {leftovers}"
+
+    passed = True
+    for step in (boot_step, open_step, shot_step, tap_step, eval_step, console_step, stop_step):
+        try:
+            problem = step()
+        except (SystemExit, Exception) as error:
+            problem = str(error) or type(error).__name__
+        print(f"{'FAIL' if problem else 'pass'} {target} {step.__name__.removesuffix('_step')}" + (f": {problem}" if problem else ""), flush=True)
+        passed = passed and not problem
+    return passed
+
+
+def run_selftest(targets):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SelftestPage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    results = [selftest(target, server.server_port) for target in targets]
+    server.shutdown()
+    if not all(results):
+        sys.exit(1)
+
+
+def parse_arguments():
+    parser = argparse.ArgumentParser(prog="emu", description="Drive the headless Android emulator and iOS simulator: boot, open pages, screenshot, touch, evaluate JS, and read the browser console.")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    def command(name, summary, one_target=True, group=False, page=False, match=False):
+        subparser = commands.add_parser(name, help=summary, description=summary)
+        if group:
+            subparser.add_argument("target", nargs="?", default="all", choices=["android", "ios", "all"], help="default: all")
+        elif one_target:
+            subparser.add_argument("target", choices=["android", "ios"])
+        if page:
+            subparser.add_argument("--page", action="store_true", help="coordinates are CSS viewport pixels of the page, not screen coordinates")
+        if match or page:
+            subparser.add_argument("--match", default="", metavar="TEXT", help="pick the tab whose URL contains TEXT (default: the most recent tab)")
+        return subparser
+
+    command("setup", "Install the Android SDK packages and create the AVD if missing; on macOS also check Xcode, the simulator, and idb.", one_target=False)
+    command("boot", "Boot headless and wait until ready; does nothing when already booted.", group=True)
+    command("open", "Open a URL in the default browser; for a localhost URL, wait for the port and reverse-forward it on Android.").add_argument("url")
+    command("shot", "Save a full-resolution screenshot and a 1x copy; 1x pixels are the screen coordinates tap and swipe take.").add_argument(
+        "name", nargs="?", help="file name under ~/.cache/emu/shots, or an absolute path (default: target and time)")
+    tap_parser = command("tap", "Tap a point given in screen coordinates.", page=True)
+    swipe_parser = command("swipe", "Swipe between two points given in screen coordinates.", page=True)
+    pinch_parser = command("pinch", "Pinch-zoom the page around a point in CSS viewport pixels (Android only).", match=True)
+    for subparser, names in ((tap_parser, "x y"), (swipe_parser, "x1 y1 x2 y2"), (pinch_parser, "x y")):
+        for name in names.split():
+            subparser.add_argument(name, type=float)
+    swipe_parser.add_argument("--seconds", type=float, default=0.3, help="duration of the swipe (default: 0.3)")
+    pinch_parser.add_argument("scale", type=float, help="above 1 zooms in, below 1 zooms out")
+    command("text", "Type text into the focused field.").add_argument("text")
+    command("key", "Press a key: enter, backspace, tab, escape, space, on Android also back and home, or a raw key code.").add_argument("key")
+    command("tree", "Print the accessibility tree as lines of `x y label [type]` in screen coordinates.")
+    command("eval", "Evaluate one JS expression in the page, awaiting a promise, and print the result as JSON.", match=True).add_argument("expression")
+    console_parser = command("console", "Print console messages and uncaught exceptions as `level text (url:line)`.", match=True)
+    console_parser.add_argument("--reload", action="store_true", help="reload the page and print only what it logs afterwards")
+    console_parser.add_argument("--seconds", type=float, default=2, help="how long to listen (default: 2)")
+    command("status", "Show booted devices, port forwards, and helper processes.", one_target=False)
+    command("stop", "Shut down, remove port forwards, kill helper processes, and verify nothing is left.", group=True)
+    commands.add_parser("keep-inspector-alive")
+    command("selftest", "Serve a test page, then run boot, open, shot, tap, eval, console, and stop against it.", group=True)
+    return parser.parse_args()
+
+
+def main():
+    arguments = parse_arguments()
+    name, target = arguments.command, getattr(arguments, "target", None)
+    targets = selected_targets(target) if target else []
+    match = getattr(arguments, "match", "")
+    if name == "setup":
+        setup()
+    elif name == "boot":
+        for each in targets:
+            print(f"{each}: {'booted' if boot(each) else 'already booted'}")
+    elif name == "open":
+        open_url(target, arguments.url)
+    elif name == "shot":
+        print("\n".join(shot(target, arguments.name)))
+    elif name == "tap":
+        tap(target, arguments.x, arguments.y, arguments.page, match)
+    elif name == "swipe":
+        swipe(target, arguments.x1, arguments.y1, arguments.x2, arguments.y2, arguments.seconds, arguments.page, match)
+    elif name == "pinch":
+        pinch(target, arguments.x, arguments.y, arguments.scale, match)
+    elif name == "text":
+        type_text(target, arguments.text)
+    elif name == "key":
+        press_key(target, arguments.key)
+    elif name == "tree":
+        for x, y, label, kind in tree(target):
+            print(f"{x} {y} {label} [{kind}]")
+    elif name == "eval":
+        print(json.dumps(evaluate(target, arguments.expression, match), ensure_ascii=False))
+    elif name == "console":
+        print("\n".join(console(target, arguments.reload, arguments.seconds, match)))
+    elif name == "status":
+        status()
+    elif name == "stop":
+        leftovers = stop(targets)
+        if leftovers:
+            fail("still running after stop:\n" + "\n".join(leftovers))
+    elif name == "keep-inspector-alive":
+        keep_inspector_alive()
+    elif name == "selftest":
+        run_selftest(targets)
+
+
+try:
+    main()
+except ConnectionError as error:
+    fail(error)
