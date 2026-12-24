@@ -37,7 +37,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "npx -y ccstatusline-usage@2.5.11",
+    "command": "~/.local/bin/ccstatusline",
     "padding": 0,
     "refreshInterval": 10
   },

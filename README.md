@@ -367,6 +367,20 @@ To set up the work profile on a new machine:
 3. Run `claudew`, then `/login` with the work account. Each profile keeps its
    own entry in the macOS keychain.
 
+### Status line
+
+The status line runs `ccstatusline` from the
+[ccstatusline-usage](https://www.npmjs.com/package/ccstatusline-usage) npm
+package. It's installed into `~/.local` instead of run with `npx`, because
+`npx` loads npm on every refresh, and fnm's per-project Node versions would
+hide a normal global install.
+
+On each machine, install it or change its pinned version with:
+
+```sh
+npm install -g --prefix ~/.local ccstatusline-usage@2.5.11
+```
+
 ### Reviewing with Hunk
 
 The `hunk-review` skill lets Claude read and comment on a Hunk session that
