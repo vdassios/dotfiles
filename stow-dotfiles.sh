@@ -28,3 +28,5 @@ for dir in common "$os"; do
   stow --restow --target="$HOME" "${pkgs[@]%/}"
   echo "stowed $dir: ${pkgs[*]%/}"
 done
+
+ln -sfn "$repo/common/claude/.claude/settings.json" "$HOME/.claude-work/settings.json"

@@ -343,6 +343,11 @@ Both profiles link to the same `CLAUDE.md` and `settings.json` in the `claude`
 package, so hooks, permissions, and plugins match. History, memory, logins,
 and the `~/.claude.json` state stay separate.
 
+`stow-dotfiles.sh` links `~/.claude-work/settings.json` straight to
+`common/claude/.claude/settings.json` instead of stowing it. When Claude Code
+saves a setting, it follows one link and replaces the file it lands on, so a
+link to another link would turn into a separate copy.
+
 Work-only auto mode rules don't belong in this public repo. `claudew` loads
 them from `~/.claude-work/work-settings.json` when that file exists, with the
 `--settings` flag. Claude Code ignores `autoMode` in a project's `.claude`
