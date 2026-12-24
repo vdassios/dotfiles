@@ -9,8 +9,17 @@
 - Measure before building: count the shapes that actually occur in the live data or fixtures, and build for those. Unseen shapes fall into an existing error path.
 - Go deeper, not bigger: find the root cause and check it against independent evidence. When a task points at a larger goal (keep the app crash-free, not fix this one crash), name it in your report as an offer.
 
+## New features
+Before you build a feature, and again on its diff before you report it done, answer these questions in your report. Ask them of existing code too: cut what does not earn its place before you add more.
+1. Can it be simpler? Name any type, prop, option, or layer that serves only a future case, and drop it until that case exists.
+2. Does machinery for it already exist? Search for a function, component, or style that does most of the job, and extend it instead of writing a parallel copy. If you end up with two near-identical loops, functions, or blocks of markup, merge them.
+3. Does each new test earn its place? Keep a test that checks behavior a user or caller sees. Drop one that repeats a path an existing test already covers, tests a library such as a schema validator, or reads implementation details such as CSS class names or internal call order. Save one fixture per behaviour a test checks, trimmed to the markup the parser reads, never a whole live site.
+
 ## Done
 - Work is done when an outside check passes: a test, typecheck, build exit code, or a screenshot against the target. Report the command you ran and its result.
+- Measure performance, flicker, and layout shift against an optimized production build served statically (a preview build), never a dev server. Throttle for mobile, and compare against the base branch's build before you claim a gain.
+- Check flicker in a headed browser, frame by frame, and judge it by what the user sees, not by a metric. Headless Chrome paints later and captures fewer frames, so it can hide a flash that headed Chrome shows on most reloads. LCP and CLS miss a `visibility: hidden` flash entirely. I once called a flicker fix worthless from headless LCP numbers when it removed a flash that showed on 7 of 8 reloads.
+- Before you report, stop every process you started: dev servers, emulators and simulators, port forwards, helper daemons, and background shells. Leave one running only when the user explicitly asked for it, and say which ones you left.
 
 ## Code
 - Let names and structure explain the code. The only comments are tool directives (`eslint-disable`, `# noqa`) and a docstring of at most 3 lines on a non-trivial function. Put anything else a reader needs, such as a how-to or how parts connect, in the matching section of the nearest `README.md`. `~/.claude/hooks/no-comments.py` blocks writes that add any other comment.
@@ -31,3 +40,7 @@ Rules for docs that people read (READMEs, `docs/`), modelled on the Google and D
 - Keep each commit to one logical change where possible, and split unrelated changes into separate commits. Message format and the no-co-author rule are enforced by `~/.claude/hooks/commit-policy.py`.
 - Push only commits the user has asked to push. Approving a plan or saying "go for it" doesn't cover pushing new commits, so commit locally and ask.
 - Stash work on the branch it belongs to, not the current one. If a related stash already exists, combine them into one entry (apply both on that branch, re-stash, verify, then drop the old ones).
+
+## Agents
+- Spawn a fresh agent for each new task. Do not continue an earlier agent for unrelated work.
+- Keep every agent under 150k tokens of context. An agent can't see its own context, so split large work into phases yourself (for example investigate, build, verify in the browser), give each phase a fresh agent, and pass results on in a handoff file. Check the token count in the completion notice, not the agent's own claim.
