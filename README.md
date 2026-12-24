@@ -274,14 +274,18 @@ exact version.
 
 The configured language servers are `lua_ls`, `ts_ls`, `vue_ls`, `cssls`,
 `tailwindcss`, `html` (also used in GSP files), `astro`, `svelte`, `pyright`,
-`yamlls`, `tombi`, `jdtls`, `grails_ls` and `grails`.
+`yamlls`, `tombi`, `oxlint`, `oxfmt`, `jdtls`, `grails_ls` and `grails`.
 
 ### Formatting and linting
 
 - [conform.nvim](https://github.com/stevearc/conform.nvim) formats files when
   you save, except C, C++, Vue and Java files. It uses `stylua`, `isort`,
   `black`, `prettierd`, `prettier`, `dockerfmt`, `rustywind`, `tombi`,
-  `markdownlint` and `beautysh`.
+  `markdownlint` and `beautysh`. In a project that uses
+  [oxfmt](https://oxc.rs/docs/guide/usage/formatter.html), the `oxfmt` server
+  formats instead.
+- [oxlint](https://oxc.rs/docs/guide/usage/linter.html) runs as a language
+  server in projects that use it, and replaces `eslint_d` there.
 - [nvim-lint](https://github.com/mfussenegger/nvim-lint) runs `eslint_d`,
   `markdownlint`, `jsonlint`, `hadolint` and `vale`.
 

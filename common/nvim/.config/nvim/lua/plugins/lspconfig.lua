@@ -183,6 +183,17 @@ return {
         configNamespace = 'typescript',
       }
 
+      local function only_with_root(name)
+        local root_dir = vim.lsp.config[name].root_dir
+        return function(bufnr, on_dir)
+          root_dir(bufnr, function(root)
+            if root then
+              on_dir(root)
+            end
+          end)
+        end
+      end
+
       local servers = {
         -- clangd = {},
         -- gopls = {},
@@ -242,6 +253,8 @@ return {
         html = {
           filetypes = { 'html', 'templ', 'gsp' },
         },
+        oxlint = { root_dir = only_with_root 'oxlint' },
+        oxfmt = { root_dir = only_with_root 'oxfmt' },
         pyright = {},
         vue_ls = {},
         astro = {},

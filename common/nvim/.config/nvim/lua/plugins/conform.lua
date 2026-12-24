@@ -1,3 +1,10 @@
+local function lsp_format_opts(bufnr)
+  if #vim.lsp.get_clients { bufnr = bufnr, name = 'oxfmt' } > 0 then
+    return { lsp_format = 'prefer', name = 'oxfmt' }
+  end
+  return { lsp_format = 'fallback' }
+end
+
 return {
   { -- Autoformat
     'stevearc/conform.nvim',
@@ -7,7 +14,7 @@ return {
       {
         '<leader>f',
         function()
-          require('conform').format { async = true, lsp_format = 'fallback' }
+          require('conform').format(vim.tbl_extend('force', { async = true }, lsp_format_opts(0)))
         end,
         mode = '',
         desc = 'Format buffer',
@@ -27,10 +34,7 @@ return {
         if disable_filetypes[vim.bo[bufnr].filetype] then
           return nil
         else
-          return {
-            timeout_ms = 500,
-            lsp_format = 'fallback',
-          }
+          return vim.tbl_extend('force', { timeout_ms = 500 }, lsp_format_opts(bufnr))
         end
       end,
       formatters_by_ft = {

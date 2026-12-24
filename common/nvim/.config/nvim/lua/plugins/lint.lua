@@ -50,6 +50,18 @@ return {
 
       -- Create autocommand which carries out the actual linting
       -- on the specified events.
+      local function uses_oxlint(bufnr)
+        local found = false
+        vim.lsp.config.oxlint.root_dir(bufnr, function(root)
+          found = root ~= nil
+        end)
+        return found
+      end
+
+      local function skip_eslint_with_oxlint(linter)
+        return linter.name ~= 'eslint_d' or not uses_oxlint(0)
+      end
+
       local lint_augroup = vim.api.nvim_create_augroup('lint', { clear = true })
       vim.api.nvim_create_autocmd({ 'BufEnter', 'BufWritePost', 'InsertLeave' }, {
         group = lint_augroup,
@@ -58,7 +70,7 @@ return {
           -- avoid superfluous noise, notably within the handy LSP pop-ups that
           -- describe the hovered symbol using Markdown.
           if vim.bo.modifiable then
-            lint.try_lint()
+            lint.try_lint(nil, { filter = skip_eslint_with_oxlint })
           end
         end,
       })
