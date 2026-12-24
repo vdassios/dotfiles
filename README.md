@@ -494,6 +494,34 @@ To run its tests:
 python3 ~/.claude/hooks/test-no-comments.py
 ```
 
+### Linter and formatter policy
+
+`hooks/prefer-oxc.py` makes Claude use
+[oxlint](https://oxc.rs/docs/guide/usage/linter) and
+[oxfmt](https://oxc.rs/docs/guide/usage/formatter) instead of ESLint and
+Prettier in JavaScript and TypeScript projects. Both profiles get it.
+
+In a project that doesn't use ESLint or Prettier yet, the hook blocks:
+
+- Installing either tool, or running it with `npx` or a similar command.
+- Adding either tool to `package.json`, or creating its config file.
+- Scaffolding a project with the template's ESLint or Prettier option.
+
+For any other scaffold command, such as `npm create vite`, the hook lets it
+run and tells Claude to replace what the template adds.
+
+A project uses a tool when `package.json` or a config file names it, anywhere
+from the current folder up to the repository root. The hook leaves such a
+project alone, so your existing repositories keep working. To use ESLint or
+Prettier in a new project, install it yourself. The hook then lets Claude use
+it there.
+
+To run its tests:
+
+```sh
+python3 ~/.claude/hooks/test-prefer-oxc.py
+```
+
 ## Scripts and services
 
 - `scripts/` holds the helper scripts that Hyprland, Waybar and systemd run:

@@ -20,6 +20,11 @@
             "type": "command",
             "command": "~/.claude/hooks/commit-policy.py",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/prefer-oxc.py",
+            "timeout": 10
           }
         ]
       },
@@ -34,6 +39,11 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/no-comments.py",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/prefer-oxc.py",
             "timeout": 10
           }
         ]

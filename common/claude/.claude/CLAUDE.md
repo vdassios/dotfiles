@@ -14,6 +14,7 @@
 
 ## Code
 - Let names and structure explain the code. The only comments are tool directives (`eslint-disable`, `# noqa`) and a docstring of at most 3 lines on a non-trivial function. Put anything else a reader needs, such as a how-to or how parts connect, in the matching section of the nearest `README.md`. `~/.claude/hooks/no-comments.py` blocks writes that add any other comment.
+- In JavaScript and TypeScript projects, lint with `oxlint` and format with `oxfmt`, not ESLint and Prettier. A project that already uses ESLint or Prettier keeps them unless I ask to migrate. `~/.claude/hooks/prefer-oxc.py` blocks adding either tool to a project that doesn't use it.
 
 ## Docs
 Rules for docs that people read (READMEs, `docs/`), modelled on the Google and Django writing guides:
