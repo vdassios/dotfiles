@@ -375,6 +375,24 @@ instructions always match the installed Hunk.
 3. In Hunk, press `a` to show Claude's notes, and `{` or `}` to jump between
    them. Press `c` to leave a note for Claude.
 
+### Checking pages in a desktop browser
+
+The `browser-check` skill lets Claude open a site in Chromium or in Safari's
+engine, at desktop or phone width, and take screenshots or measurements. Both
+profiles get it. It has its own copy of Playwright, so the projects it checks
+don't need one.
+
+On each machine, after you run `./stow-dotfiles.sh`, install Playwright and its
+browsers:
+
+```sh
+cd ~/.claude/skills/browser-check
+npm ci
+npx playwright-core install chromium webkit
+```
+
+The skill's `SKILL.md` explains how to use it.
+
 ### Checking pages on phone emulators
 
 The `mobile-emulators` skill lets Claude check a page on a phone. Its `emu`

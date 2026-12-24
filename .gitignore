@@ -1,2 +1,4 @@
 # tmux plugin clones (tpm installs these; ~/.config/tmux symlinks into this repo)
 common/tmux/.config/tmux/plugins/
+# playwright-core for the browser-check skill (npm ci installs it)
+common/claude/.claude/skills/browser-check/node_modules/
