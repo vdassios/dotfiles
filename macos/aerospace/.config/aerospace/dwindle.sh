@@ -12,7 +12,12 @@ export PATH="/opt/homebrew/bin:$PATH"
 
 # AeroSpace passes the new window in AEROSPACE_WINDOW_ID.
 id=${AEROSPACE_WINDOW_ID:?}
-[ "$(aerospace list-windows --workspace focused --count)" -ge 3 ] || exit 0
+count=$(aerospace list-windows --workspace focused --count)
+if [ "$count" -eq 2 ]; then
+  aerospace layout --window-id "$id" horizontal
+  exit 0
+fi
+[ "$count" -ge 3 ] || exit 0
 
 layout=$(aerospace list-windows --workspace focused --format '%{window-id} %{window-parent-container-layout}' |
   awk -v id="$id" '$1 == id { print $2 }')
