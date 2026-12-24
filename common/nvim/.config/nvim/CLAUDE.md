@@ -34,7 +34,7 @@ LSP buffer keymaps (set via the `LspAttach` autocmd in lspconfig.lua) route navi
 
 ## Search / pickers
 
-`fzf-lua` is the sole picker (telescope was removed in `1f24d18`). Semicolon-prefixed keys are the primary bindings: `;f` files, `;r` live grep (hidden + 4096 max cols), `;t` help, `;e` workspace diagnostics, `;q` quickfix, `;s` treesitter symbols, `;;` resume. `<leader>s*` is the secondary namespace (`sk`, `ss`, `sw`, `s.`, `sn`). `<leader><leader>` = buffers, `<leader>/` = fuzzy-in-current-buffer.
+`fzf-lua` is the sole picker (telescope was removed in `1f24d18`). Semicolon-prefixed keys are the primary bindings: `;f` files, `;r` live grep (hidden + 4096 max cols), `;t` help, `;e` workspace diagnostics, `;q` quickfix, `;s` treesitter symbols, `;g` repo commits, `;G` current-buffer commits, `;;` resume. `<leader>s*` is the secondary namespace (`sk`, `ss`, `sw`, `s.`, `sn`). `<leader><leader>` = buffers, `<leader>/` = fuzzy-in-current-buffer.
 
 ## Style
 

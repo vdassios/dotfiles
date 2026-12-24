@@ -28,6 +28,8 @@ return {
       vim.keymap.set('n', ';p', fzf.builtin, { desc = 'Select fzf-lua picker' })
       vim.keymap.set('n', ';w', fzf.grep_cword, { desc = 'Search current word' })
       vim.keymap.set('n', ';.', fzf.oldfiles, { desc = 'Search recent files' })
+      vim.keymap.set('n', ';g', fzf.git_commits, { desc = 'Browse commits with diff preview' })
+      vim.keymap.set('n', ';G', fzf.git_bcommits, { desc = 'Browse commits of current buffer' })
       vim.keymap.set('n', ';/', fzf.lgrep_curbuf, { desc = 'Fuzzily search in current buffer' })
       vim.keymap.set('n', ';n', function()
         fzf.files { cwd = vim.fn.stdpath 'config' }
