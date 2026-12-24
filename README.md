@@ -469,6 +469,31 @@ When you finish, stop the emulators and their helper processes with:
 
 The skill's `SKILL.md` lists every command.
 
+### Comment policy
+
+`hooks/no-comments.py` blocks any Write, Edit, or MultiEdit that adds a
+comment to code. The two exceptions are tool directives, such as
+`eslint-disable`, `@ts-expect-error`, `# noqa`, and `# shellcheck`, and a
+docstring of at most 3 lines on a function. Such a docstring sits directly
+above the function, or inside it as a Python docstring. Claude gets the list
+of offending lines and writes the change again without them.
+
+The hook compares the file before and after the change, so comments that are
+already there never block an edit. It reads JavaScript, TypeScript, the
+C-style languages, CSS, SCSS, Python, shell, Lua, SQL, HTML, Vue, Svelte,
+Astro, and GSP. It skips comment markers inside strings, regular
+expressions, and heredocs. It ignores Markdown, config files, and build or
+vendored folders such as `node_modules` and `.nuxt`.
+
+The hook can't tell whether a function is non-trivial, so `CLAUDE.md` states
+that part of the rule.
+
+To run its tests:
+
+```sh
+python3 ~/.claude/hooks/test-no-comments.py
+```
+
 ## Scripts and services
 
 - `scripts/` holds the helper scripts that Hyprland, Waybar and systemd run:

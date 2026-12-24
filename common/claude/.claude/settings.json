@@ -30,6 +30,11 @@
             "type": "command",
             "command": "~/.claude/hooks/docs-policy.py",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/no-comments.py",
+            "timeout": 10
           }
         ]
       }

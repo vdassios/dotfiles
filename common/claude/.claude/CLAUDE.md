@@ -12,6 +12,9 @@
 ## Done
 - Work is done when an outside check passes: a test, typecheck, build exit code, or a screenshot against the target. Report the command you ran and its result.
 
+## Code
+- Let names and structure explain the code. The only comments are tool directives (`eslint-disable`, `# noqa`) and a docstring of at most 3 lines on a non-trivial function. Put anything else a reader needs, such as a how-to or how parts connect, in the matching section of the nearest `README.md`. `~/.claude/hooks/no-comments.py` blocks writes that add any other comment.
+
 ## Docs
 Rules for docs that people read (READMEs, `docs/`), modelled on the Google and Django writing guides:
 - Headings in sentence case.
