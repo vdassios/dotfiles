@@ -70,7 +70,8 @@
   },
   "enabledPlugins": {
     "mattpocock-skills@claude-plugins-official": true,
-    "posthog@posthog": false
+    "posthog@posthog": false,
+    "posthog@anthropic-plugin-directory": true
   },
   "extraKnownMarketplaces": {
     "posthog": {
