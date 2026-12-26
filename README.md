@@ -469,6 +469,26 @@ When you finish, stop the emulators and their helper processes with:
 
 The skill's `SKILL.md` lists every command.
 
+### Orchestrating a task with agents
+
+The `orchestrator` skill turns the session into a coordinator. It splits the
+task into chunks, hands each one to a fresh Opus agent, and reads only the
+agents' short reports, so the session's own context stays small. Both
+profiles get it.
+
+The skill runs only when you type its name. To start it, type the command
+followed by the task:
+
+```
+/orchestrator <task>
+```
+
+Each agent spends tens of thousands of tokens before it starts, so the skill
+pays off on long tasks and costs extra on short ones.
+
+The `claude` package also defines a `worker` agent in `agents/worker.md`,
+limited to file and shell tools. Both profiles get it.
+
 ### Comment policy
 
 `hooks/no-comments.py` blocks any Write, Edit, or MultiEdit that adds a

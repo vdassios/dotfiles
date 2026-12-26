@@ -19,6 +19,7 @@ mkdir -p "$HOME/.config"
 # Claude Code writes credentials and history into these, so they must stay
 # real directories, never links into this repo.
 mkdir -p "$HOME/.claude/skills" "$HOME/.claude-work/skills"
+mkdir -p "$HOME/.claude/agents" "$HOME/.claude-work/agents"
 [[ $os == linux ]] && mkdir -p "$HOME/.local/share/applications"
 [[ $os == macos ]] && mkdir -p "$HOME/.sdkman/etc"
 
