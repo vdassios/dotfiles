@@ -1,7 +1,7 @@
 # Global instructions
 
 ## This file
-- Lives in `~/dotfiles/common/claude/.claude/` (symlinked to `~/.claude/`). `~/dotfiles` is a public GitHub repo: keep work material (Pricefox, client data, internal hosts, credentials) out of it.
+- Lives in `~/dotfiles/common/claude/.claude/` (symlinked into `~/.claude/` and `~/.claude-work/`). `~/dotfiles` is a public GitHub repo: keep work material (Pricefox, client data, internal hosts, credentials) out of it.
 - When a correction applies beyond the current project, record it here rather than in a project memory.
 
 ## Scope
@@ -17,8 +17,8 @@ Before you build a feature, and again on its diff before you report it done, ans
 
 ## Done
 - Work is done when an outside check passes: a test, typecheck, build exit code, or a screenshot against the target. Report the command you ran and its result.
-- Measure performance, flicker, and layout shift against an optimized production build served statically (a preview build), never a dev server. Throttle for mobile, and compare against the base branch's build before you claim a gain.
-- Check flicker in a headed browser, frame by frame, and judge it by what the user sees, not by a metric. Headless Chrome paints later and captures fewer frames, so it can hide a flash that headed Chrome shows on most reloads. LCP and CLS miss a `visibility: hidden` flash entirely. I once called a flicker fix worthless from headless LCP numbers when it removed a flash that showed on 7 of 8 reloads.
+- Before you claim a performance, flicker, or layout-shift result, load the `browser-check` skill and follow its Measuring rules.
+- On macOS, open every Chrome or Chromium window on an empty AeroSpace workspace: pick one with `aerospace list-workspaces --monitor focused --empty`, switch to it right before each launch, open one window at a time, and switch back afterwards. Elsewhere AeroSpace tiles the window among mine and cuts the recorded frames.
 - Before you report, stop every process you started: dev servers, emulators and simulators, port forwards, helper daemons, and background shells. Leave one running only when the user explicitly asked for it, and say which ones you left.
 
 ## Code
@@ -43,4 +43,5 @@ Rules for docs that people read (READMEs, `docs/`), modelled on the Google and D
 
 ## Agents
 - Spawn a fresh agent for each new task. Do not continue an earlier agent for unrelated work.
+- Run subagents on Opus: pass `model: "opus"`, or use `worker` when a chunk needs only files and the shell. Keep this session's model for a subagent only when I ask for it.
 - Keep every agent under 150k tokens of context. An agent can't see its own context, so split large work into phases yourself (for example investigate, build, verify in the browser), give each phase a fresh agent, and pass results on in a handoff file. Check the token count in the completion notice, not the agent's own claim.

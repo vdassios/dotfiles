@@ -45,12 +45,17 @@ Playwright is installed next to this file, so the project you are testing does n
    lsof -iTCP:4310 -sTCP:LISTEN
    ```
 
+## Measuring
+
+- Measure performance, flicker, and layout shift against an optimized production build served statically (a preview build), never a dev server. Throttle for mobile, and compare against the base branch's build before you claim a gain.
+- Check flicker in a headed browser, frame by frame, and judge it by what the user sees, not by a metric. Headless Chrome paints later and captures fewer frames, so it can hide a flash that headed Chrome shows on most reloads. LCP and CLS miss a `visibility: hidden` flash entirely. I once called a flicker fix worthless from headless LCP numbers when it removed a flash that showed on 7 of 8 reloads.
+
 ## Options
 
 - `width` and `height` default to 1280 by 800. A width under 640 gives a touch page, where `hover: none` applies.
 - `theme` sets the system theme, `light` or `dark`. A site with its own theme switch may also need its saved choice in `storage`.
 - `storage` fills `localStorage` before the first paint, as `{ key: 'value' }`. A reload keeps what the page changed.
-- `engine: 'webkit'` gives Safari's engine, without a window. Chromium always opens a window, because headless Chromium can hide a flash: judge motion and flicker there, frame by frame.
+- `engine: 'webkit'` gives Safari's engine, without a window. Chromium always opens a window, which the flicker rule under Measuring needs.
 - `waitUntil` defaults to `networkidle`. On a page that never stops making requests, `open` times out: pass `load`, then wait for the element you need.
 
 ## Setup
